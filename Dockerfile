@@ -1,23 +1,42 @@
+# -----------------------------------------------------------------------------
+# Build Stage
+# -----------------------------------------------------------------------------
+FROM debian:trixie-slim AS builder
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        golang \
+        git \
+        build-essential \
+        make \
+        ca-certificates && \
+    rm -rf /var/lib/apt/lists/*
+
+WORKDIR /src
+
+RUN git clone https://github.com/micromdm/scep.git
+RUN cd scep && make
+
+# -----------------------------------------------------------------------------
+# Runtime Stage
+# -----------------------------------------------------------------------------
 FROM debian:trixie-slim
 
-COPY dpkg-excludes /etc/dpkg/dpkg.cfg.d/excludes
+RUN useradd \
+        --system \
+        --uid 10001 \
+        --create-home \
+        --home-dir /depot \
+        --shell /usr/sbin/nologin \
+        micromdm
+
+COPY --from=builder /src/scep/scepserver-linux-amd64 /usr/bin/
+COPY --from=builder /src/scep/scepclient-linux-amd64 /usr/bin/
 COPY start.sh /
+RUN chmod 0755 /start.sh
 
-RUN echo 'debconf debconf/frontend select Noninteractive' | debconf-set-selections && \
-    apt-get update && \
-    apt-get -y install locales wget unzip tzdata && \
-    locale-gen en_US.UTF-8 && \
-    locale-gen de_CH.UTF-8 && \
-    apt-get clean && \
-    rm -rf /var/lib/apt/lists/*
-	
-ENV LANG='en_US.UTF-8' LANGUAGE='en_US:en' LC_ALL='en_US.UTF-8'
+USER 10001:10001
 
-RUN cd /opt/ && \
-    wget https://github.com/micromdm/scep/releases/download/v2.3.0/scepserver-linux-amd64-v2.3.0.zip && \
-    unzip scepserver-linux-amd64-v2.3.0.zip && \
-    rm -f scepserver-linux-amd64-v2.3.0.zip && \
-    mv scepserver-linux-amd64 /usr/sbin && \
-    chmod 0750 /start.sh
+EXPOSE 8080
 
 ENTRYPOINT ["/start.sh"]
